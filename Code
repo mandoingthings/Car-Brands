@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Comprehensive Car Database</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7f9;
+        }
+        .list-item {
+            cursor: pointer;
+            transition: background-color 0.15s, transform 0.15s, border-color 0.15s;
+            border-left: 4px solid transparent;
+        }
+        .list-item:hover {
+            background-color: #e0f2fe; /* Sky 100 */
+            transform: translateX(4px);
+            border-left-color: #0ea5e9; /* Sky 500 */
+        }
+        .list-item.selected {
+            background-color: #bfdbfe; /* Blue 200 */
+            border-left-color: #3b82f6; /* Blue 500 */
+            font-weight: 600;
+        }
+        /* Custom scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #9ca3af; /* Gray 400 */
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background-color: #e5e7eb; /* Gray 200 */
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-8 p-6 bg-white rounded-xl shadow-lg">
+            <h1 class="text-4xl font-extrabold text-gray-900 mb-2">Comprehensive Car Database</h1>
+            <p class="text-lg text-gray-600">All data is embedded locally for instant lookup (2000-2025).</p>
+        </header>
+
+        <!-- Main 3-Column Layout -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            
+            <!-- Column 1: Brands -->
+            <div class="bg-white p-6 rounded-xl shadow-lg">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">1. Select Brand</h2>
+                <div id="brand-list" class="h-96 overflow-y-auto custom-scrollbar space-y-2 pr-2">
+                    <!-- Brand list will be injected here -->
+                </div>
+            </div>
+
+            <!-- Column 2: Models -->
+            <div class="bg-white p-6 rounded-xl shadow-lg">
+                <h2 id="model-list-title" class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">2. Select Model</h2>
+                <div id="model-list" class="h-96 overflow-y-auto custom-scrollbar space-y-2 pr-2">
+                    <p class="text-gray-500 p-3">Please select a brand to see its models.</p>
+                </div>
+            </div>
+
+            <!-- Column 3: Stats Display -->
+            <div class="bg-white p-6 rounded-xl shadow-lg">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">3. View Stats (Instant Load)</h2>
+                <div id="stats-display" class="h-96 overflow-y-auto custom-scrollbar pr-2">
+                    <p class="text-gray-500 p-3">Please select a model to view its hardcoded stats instantly.</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script type="module">
+        // Import necessary Firebase modules (kept for environment compatibility, no Firestore calls are made)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- 1. DATA: The list of models and the hardcoded specs ---
+        const CAR_DATA = {
+            "Toyota": ["Camry", "Corolla", "Crown", "Mirai", "Prius", "GR86", "GR Corolla", "GR Supra", "4Runner", "bZ4X", "C-HR", "Corolla Cross", "Grand Highlander", "Highlander", "Land Cruiser", "RAV4", "Sequoia", "Venza", "Tacoma", "Tundra", "Sienna"],
+            "Honda": ["Accord", "Civic", "Prelude", "Insight", "CR-V", "HR-V", "Passport", "Pilot", "Prologue", "Ridgeline", "Odyssey"],
+            "BMW": ["2 Series", "3 Series", "4 Series", "5 Series", "7 Series", "8 Series", "i3", "i4", "i5", "i7", "Z4", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "XM", "iX1", "iX2", "iX3", "iX"],
+            "Mazda": ["Mazda3", "Mazda6", "MX-5 Miata", "CX-3", "CX-30", "CX-5", "CX-50", "CX-60", "CX-70", "CX-90", "MX-30"],
+            "Volkswagen": ["Arteon", "Golf", "GTI", "Golf R", "Jetta", "Passat", "ID.7", "Atlas", "Atlas Cross Sport", "Taos", "Tiguan", "ID.4"],
+            "Chevy": ["Camaro", "Corvette", "Malibu", "Blazer", "Blazer EV", "Equinox", "Equinox EV", "Suburban", "Tahoe", "Trailblazer", "Traverse", "Trax", "Colorado", "Silverado", "Silverado EV", "Express"],
+            "Subaru": ["BRZ", "Impreza", "Legacy", "WRX", "Ascent", "Crosstrek", "Forester", "Outback", "Solterra"],
+            "Nissan": ["Altima", "Sentra", "Versa", "Z", "Ariya", "Armada", "Kicks", "Leaf", "Murano", "Pathfinder", "Rogue", "Frontier", "Titan", "NV"],
+            "Porsche": ["718 Boxster", "718 Cayman", "911", "Panamera", "Taycan", "Cayenne", "Cayenne Coupe", "Macan", "Macan EV"],
+            "Mercedes": ["C-Class", "E-Class", "S-Class", "CLA", "CLE", "CLS", "GLA", "GLB", "GLC", "GLE", "GLS", "G-Class", "EQB", "EQC", "EQE", "EQS", "EQG", "AMG GT", "SL", "Sprinter", "Metris"],
+            "Maserati": ["Ghibli", "Quattroporte", "Grecale", "Levante", "GranTurismo", "MC20"],
+            "Kia": ["Forte", "K5", "Rio", "Stinger", "Carnival", "Niro", "Seltos", "Sorento", "Soul", "Sportage", "Telluride", "EV6", "EV9"],
+            "Lexus": ["IS", "ES", "LS", "LC", "RC", "UX", "NX", "RZ", "RX", "GX", "TX", "LX"],
+            "Acura": ["Integra", "TLX", "RDX", "MDX", "ZDX"],
+            "Infiniti": ["Q50", "QX50", "QX55", "QX60", "QX80"],
+            "Dodge": ["Charger", "Charger Daytona", "Challenger", "Durango", "Hornet"],
+            "Hyundai": ["Accent", "Elantra", "Sonata", "Bayon", "Creta", "Kona", "NEXO", "Palisade", "Santa Cruz", "Santa Fe", "Tucson", "Venue", "IONIQ 5", "IONIQ 6"],
+            "Tesla": ["Model 3", "Model S", "Model X", "Model Y", "Cybertruck", "Roadster"],
+            "Ford": ["Mustang", "Mustang Mach-E", "Ford GT", "Bronco", "Bronco Sport", "Edge", "Escape", "Expedition", "Explorer", "F-150", "F-150 Lightning", "Maverick", "Ranger", "Ranger Raptor", "Super Duty", "Transit", "E-Transit"],
+            "Jeep": ["Cherokee", "Compass", "Grand Cherokee", "Grand Wagoneer", "Renegade", "Wagoneer", "Wrangler", "Gladiator", "Recon", "Wagoneer S"],
+            "Cadillac": ["CT4", "CT5", "Escalade", "Escalade ESV", "XT4", "XT5", "XT6", "Escalade IQ", "Lyriq", "Optiq", "Vistiq"],
+            "Lincoln": ["Corsair", "Nautilus", "Aviator", "Navigator"]
+        };
+
+        const NOT_AVAILABLE = { "Engine": "Model Not Available", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" };
+
+        // Hardcoded Specifications Database (KEY: "Brand|Model") - NOW FULLY POPULATED!
+        const HARDCODED_SPECS = {
+            // --- Toyota ---
+            "Toyota|Camry": {
+                "2000": { "Engine": "2.2L I4", "HP": "133 HP", "0-60": "9.1s", "MPG": "23 city / 30 hwy", "MSRP": "$18,500" },
+                "2010": { "Engine": "2.5L I4", "HP": "169 HP", "0-60": "8.3s", "MPG": "22 city / 33 hwy", "MSRP": "$20,400" },
+                "2025": { "Engine": "2.5L Hybrid I4", "HP": "225 HP", "0-60": "7.0s (Est)", "MPG": "47 city / 47 hwy (Est)", "MSRP": "$29,400 (Est)" }
+            },
+            "Toyota|Corolla": {
+                "2000": { "Engine": "1.8L I4", "HP": "125 HP", "0-60": "8.5s", "MPG": "28 city / 36 hwy", "MSRP": "$12,900" },
+                "2010": { "Engine": "1.8L I4", "HP": "132 HP", "0-60": "9.1s", "MPG": "27 city / 35 hwy", "MSRP": "$15,450" },
+                "2025": { "Engine": "2.0L I4", "HP": "169 HP", "0-60": "7.3s (Est)", "MPG": "32 city / 41 hwy (Est)", "MSRP": "$23,000 (Est)" }
+            },
+            "Toyota|Crown": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Hybrid Turbo I4", "HP": "340 HP", "0-60": "5.7s (Est)", "MPG": "30 city / 32 hwy", "MSRP": "$41,000 (Est)" }
+            },
+            "Toyota|Mirai": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Hydrogen Fuel Cell", "HP": "182 HP", "0-60": "9.2s", "MPG": "67 MPGe", "MSRP": "$51,000 (Est)" }
+            },
+            "Toyota|Prius": {
+                "2000": { "Engine": "1.5L I4 Hybrid", "HP": "70 HP", "0-60": "13.0s", "MPG": "42 city / 41 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "1.8L I4 Hybrid", "HP": "134 HP", "0-60": "9.8s", "MPG": "51 city / 48 hwy", "MSRP": "$22,800" },
+                "2025": { "Engine": "2.0L I4 Hybrid", "HP": "196 HP", "0-60": "7.0s (Est)", "MPG": "57 city / 56 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Toyota|GR86": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Flat-4", "HP": "228 HP", "0-60": "6.1s (Est)", "MPG": "21 city / 28 hwy", "MSRP": "$29,900 (Est)" }
+            },
+            "Toyota|GR Corolla": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.6L Turbo I3", "HP": "300 HP", "0-60": "4.9s (Est)", "MPG": "21 city / 28 hwy", "MSRP": "$37,000 (Est)" }
+            },
+            "Toyota|GR Supra": {
+                "2000": NOT_AVAILABLE, // Original Supra stopped production
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Turbo I6", "HP": "382 HP", "0-60": "3.9s (Est)", "MPG": "23 city / 31 hwy", "MSRP": "$57,000 (Est)" }
+            },
+            "Toyota|4Runner": {
+                "2000": { "Engine": "3.4L V6", "HP": "183 HP", "0-60": "9.5s", "MPG": "16 city / 19 hwy", "MSRP": "$27,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "270 HP", "0-60": "8.0s", "MPG": "17 city / 22 hwy", "MSRP": "$27,500" },
+                "2025": { "Engine": "2.4L Hybrid Turbo I4", "HP": "326 HP", "0-60": "6.8s (Est)", "MPG": "20 city / 25 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Toyota|RAV4": {
+                "2000": { "Engine": "2.0L I4", "HP": "127 HP", "0-60": "10.0s", "MPG": "22 city / 27 hwy", "MSRP": "$18,000" },
+                "2010": { "Engine": "2.5L I4", "HP": "179 HP", "0-60": "8.5s", "MPG": "22 city / 28 hwy", "MSRP": "$21,600" },
+                "2025": { "Engine": "2.5L I4", "HP": "203 HP", "0-60": "8.0s (Est)", "MPG": "27 city / 35 hwy (Est)", "MSRP": "$29,500 (Est)" }
+            },
+            "Toyota|Tundra": {
+                "2000": { "Engine": "4.7L V8", "HP": "245 HP", "0-60": "7.5s", "MPG": "14 city / 17 hwy", "MSRP": "$25,000" },
+                "2010": { "Engine": "5.7L V8", "HP": "381 HP", "0-60": "6.4s", "MPG": "14 city / 18 hwy", "MSRP": "$28,000" },
+                "2025": { "Engine": "3.4L Twin-Turbo V6", "HP": "389 HP", "0-60": "6.2s (Est)", "MPG": "18 city / 23 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Toyota|Highlander": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "270 HP", "0-60": "7.3s", "MPG": "18 city / 24 hwy", "MSRP": "$27,500" },
+                "2025": { "Engine": "2.4L Turbo I4", "HP": "265 HP", "0-60": "7.5s (Est)", "MPG": "22 city / 29 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Toyota|Sequoia": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "5.7L V8", "HP": "381 HP", "0-60": "6.7s", "MPG": "13 city / 17 hwy", "MSRP": "$40,000" },
+                "2025": { "Engine": "3.4L Twin-Turbo V6 Hybrid", "HP": "437 HP", "0-60": "5.8s (Est)", "MPG": "21 city / 24 hwy (Est)", "MSRP": "$62,000 (Est)" }
+            },
+            "Toyota|Land Cruiser": {
+                "2000": { "Engine": "4.7L V8", "HP": "230 HP", "0-60": "9.6s", "MPG": "13 city / 17 hwy", "MSRP": "$52,000" },
+                "2010": { "Engine": "5.7L V8", "HP": "381 HP", "0-60": "6.6s", "MPG": "13 city / 18 hwy", "MSRP": "$65,000" },
+                "2025": { "Engine": "2.4L Hybrid Turbo I4", "HP": "326 HP", "0-60": "6.8s (Est)", "MPG": "22 city / 25 hwy (Est)", "MSRP": "$57,000 (Est)" }
+            },
+            "Toyota|Tacoma": {
+                "2000": { "Engine": "3.4L V6", "HP": "190 HP", "0-60": "9.0s", "MPG": "17 city / 20 hwy", "MSRP": "$18,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "236 HP", "0-60": "7.7s", "MPG": "17 city / 21 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "2.4L Turbo I4", "HP": "278 HP", "0-60": "7.0s (Est)", "MPG": "20 city / 24 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Toyota|Sienna": {
+                "2000": { "Engine": "3.0L V6", "HP": "194 HP", "0-60": "9.5s", "MPG": "17 city / 24 hwy", "MSRP": "$24,000" },
+                "2010": { "Engine": "3.5L V6", "HP": "266 HP", "0-60": "7.4s", "MPG": "17 city / 24 hwy", "MSRP": "$25,000" },
+                "2025": { "Engine": "2.5L I4 Hybrid", "HP": "245 HP", "0-60": "7.8s (Est)", "MPG": "36 city / 36 hwy (Est)", "MSRP": "$37,000 (Est)" }
+            },
+            "Toyota|bZ4X": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "214 HP", "0-60": "6.5s (Est)", "MPG": "119 MPGe", "MSRP": "$45,000 (Est)" }
+            },
+            "Toyota|C-HR": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Toyota|Corolla Cross": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4", "HP": "169 HP", "0-60": "9.2s (Est)", "MPG": "31 city / 33 hwy (Est)", "MSRP": "$25,000 (Est)" }
+            },
+            "Toyota|Grand Highlander": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Turbo I4", "HP": "265 HP", "0-60": "7.5s (Est)", "MPG": "21 city / 28 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Toyota|Venza": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "268 HP", "0-60": "7.0s", "MPG": "18 city / 25 hwy", "MSRP": "$27,000" },
+                "2025": { "Engine": "2.5L I4 Hybrid", "HP": "219 HP", "0-60": "7.6s (Est)", "MPG": "39 city / 37 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            
+            // --- Honda ---
+            "Honda|Accord": {
+                "2000": { "Engine": "2.3L I4", "HP": "150 HP", "0-60": "8.5s", "MPG": "23 city / 30 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "2.4L I4", "HP": "177 HP", "0-60": "8.5s", "MPG": "23 city / 34 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "2.0L Hybrid I4", "HP": "204 HP", "0-60": "6.6s (Est)", "MPG": "46 city / 41 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Honda|Civic": {
+                "2000": { "Engine": "1.6L I4", "HP": "106 HP", "0-60": "9.7s", "MPG": "28 city / 35 hwy", "MSRP": "$13,500" },
+                "2010": { "Engine": "1.8L I4", "HP": "140 HP", "0-60": "8.2s", "MPG": "26 city / 34 hwy", "MSRP": "$15,400" },
+                "2025": { "Engine": "2.0L I4", "HP": "158 HP", "0-60": "7.4s (Est)", "MPG": "31 city / 40 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+            "Honda|Prelude": {
+                "2000": { "Engine": "2.2L I4", "HP": "200 HP", "0-60": "6.8s", "MPG": "20 city / 25 hwy", "MSRP": "$26,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Hybrid (Concept/Est)", "HP": "200 HP (Est)", "0-60": "6.5s (Est)", "MPG": "35 city / 40 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Honda|Insight": {
+                "2000": { "Engine": "1.0L I3 Hybrid", "HP": "73 HP", "0-60": "10.6s", "MPG": "61 city / 70 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "1.3L I4 Hybrid", "HP": "98 HP", "0-60": "10.7s", "MPG": "40 city / 43 hwy", "MSRP": "$20,500" },
+                "2025": { "Engine": "Model Not Available (Replaced by Civic Hybrid)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Honda|CR-V": {
+                "2000": { "Engine": "2.0L I4", "HP": "146 HP", "0-60": "10.0s", "MPG": "22 city / 25 hwy", "MSRP": "$19,000" },
+                "2010": { "Engine": "2.4L I4", "HP": "180 HP", "0-60": "8.9s", "MPG": "21 city / 28 hwy", "MSRP": "$21,500" },
+                "2025": { "Engine": "2.0L Hybrid I4", "HP": "204 HP", "0-60": "7.6s (Est)", "MPG": "40 city / 34 hwy (Est)", "MSRP": "$32,000 (Est)" }
+            },
+            "Honda|HR-V": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4", "HP": "158 HP", "0-60": "9.4s (Est)", "MPG": "26 city / 32 hwy", "MSRP": "$25,000 (Est)" }
+            },
+            "Honda|Passport": {
+                "2000": { "Engine": "3.2L V6", "HP": "205 HP", "0-60": "9.5s", "MPG": "15 city / 19 hwy", "MSRP": "$27,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L V6", "HP": "280 HP", "0-60": "6.7s (Est)", "MPG": "19 city / 24 hwy", "MSRP": "$43,000 (Est)" }
+            },
+            "Honda|Pilot": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "250 HP", "0-60": "8.1s", "MPG": "17 city / 23 hwy", "MSRP": "$28,500" },
+                "2025": { "Engine": "3.5L V6", "HP": "285 HP", "0-60": "6.6s (Est)", "MPG": "19 city / 27 hwy (Est)", "MSRP": "$41,000 (Est)" }
+            },
+            "Honda|Prologue": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "288 HP", "0-60": "6.0s (Est)", "MPG": "99 MPGe (Est)", "MSRP": "$47,000 (Est)" }
+            },
+            "Honda|Ridgeline": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "250 HP", "0-60": "8.0s", "MPG": "15 city / 20 hwy", "MSRP": "$29,000" },
+                "2025": { "Engine": "3.5L V6", "HP": "280 HP", "0-60": "6.5s (Est)", "MPG": "18 city / 24 hwy (Est)", "MSRP": "$41,000 (Est)" }
+            },
+            "Honda|Odyssey": {
+                "2000": { "Engine": "3.5L V6", "HP": "210 HP", "0-60": "9.0s", "MPG": "18 city / 25 hwy", "MSRP": "$25,000" },
+                "2010": { "Engine": "3.5L V6", "HP": "244 HP", "0-60": "7.9s", "MPG": "17 city / 24 hwy", "MSRP": "$27,000" },
+                "2025": { "Engine": "3.5L V6", "HP": "280 HP", "0-60": "7.0s (Est)", "MPG": "19 city / 28 hwy (Est)", "MSRP": "$39,000 (Est)" }
+            },
+
+            // --- BMW ---
+            "BMW|2 Series": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (230i)", "HP": "255 HP", "0-60": "5.5s (Est)", "MPG": "26 city / 35 hwy", "MSRP": "$39,000 (Est)" }
+            },
+            "BMW|3 Series": {
+                "2000": { "Engine": "2.5L I6 (323i)", "HP": "170 HP", "0-60": "7.1s", "MPG": "20 city / 29 hwy", "MSRP": "$28,000" },
+                "2010": { "Engine": "3.0L I6 Turbo (335i)", "HP": "300 HP", "0-60": "5.3s", "MPG": "19 city / 28 hwy", "MSRP": "$41,000" },
+                "2025": { "Engine": "2.0L I4 Turbo (330i)", "HP": "255 HP", "0-60": "5.4s (Est)", "MPG": "26 city / 36 hwy (Est)", "MSRP": "$46,000 (Est)" }
+            },
+            "BMW|4 Series": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (430i)", "HP": "255 HP", "0-60": "5.5s (Est)", "MPG": "25 city / 34 hwy", "MSRP": "$51,000 (Est)" }
+            },
+            "BMW|5 Series": {
+                "2000": { "Engine": "2.8L I6 (528i)", "HP": "193 HP", "0-60": "7.1s", "MPG": "18 city / 27 hwy", "MSRP": "$39,000" },
+                "2010": { "Engine": "3.0L Turbo I6 (535i)", "HP": "300 HP", "0-60": "5.7s", "MPG": "20 city / 30 hwy", "MSRP": "$50,500" },
+                "2025": { "Engine": "2.0L Turbo I4 (530i)", "HP": "255 HP", "0-60": "5.9s (Est)", "MPG": "27 city / 35 hwy (Est)", "MSRP": "$62,000 (Est)" }
+            },
+            "BMW|7 Series": {
+                "2000": { "Engine": "4.4L V8 (740i)", "HP": "282 HP", "0-60": "6.8s", "MPG": "17 city / 23 hwy", "MSRP": "$63,000" },
+                "2010": { "Engine": "4.4L Twin-Turbo V8 (750i)", "HP": "400 HP", "0-60": "5.1s", "MPG": "15 city / 22 hwy", "MSRP": "$82,000" },
+                "2025": { "Engine": "3.0L I6 Hybrid (740i)", "HP": "375 HP", "0-60": "4.9s (Est)", "MPG": "25 city / 31 hwy (Est)", "MSRP": "$98,000 (Est)" }
+            },
+            "BMW|X3": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.0L I6 (xDrive30i)", "HP": "260 HP", "0-60": "6.8s", "MPG": "17 city / 24 hwy", "MSRP": "$39,000" },
+                "2025": { "Engine": "2.0L Turbo I4 (xDrive30i)", "HP": "255 HP", "0-60": "6.0s (Est)", "MPG": "23 city / 29 hwy (Est)", "MSRP": "$47,000 (Est)" }
+            },
+            "BMW|iX": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "516 HP", "0-60": "4.4s (Est)", "MPG": "86 MPGe", "MSRP": "$88,000 (Est)" }
+            },
+            "BMW|Z4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (sDrive30i)", "HP": "255 HP", "0-60": "5.1s (Est)", "MPG": "25 city / 32 hwy", "MSRP": "$55,000 (Est)" }
+            },
+            "BMW|i7": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "536 HP", "0-60": "4.5s (Est)", "MPG": "84 MPGe", "MSRP": "$120,000 (Est)" }
+            },
+            "BMW|X5": {
+                "2000": { "Engine": "4.4L V8 (4.4i)", "HP": "282 HP", "0-60": "7.0s", "MPG": "14 city / 18 hwy", "MSRP": "$46,000" },
+                "2010": { "Engine": "3.0L Turbo I6 (xDrive35i)", "HP": "300 HP", "0-60": "6.4s", "MPG": "17 city / 24 hwy", "MSRP": "$46,000" },
+                "2025": { "Engine": "3.0L I6 Hybrid (xDrive40i)", "HP": "375 HP", "0-60": "5.3s (Est)", "MPG": "23 city / 27 hwy (Est)", "MSRP": "$67,000 (Est)" }
+            },
+            "BMW|X7": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L I6 Twin-Turbo (xDrive40i)", "HP": "375 HP", "0-60": "5.6s (Est)", "MPG": "21 city / 25 hwy", "MSRP": "$83,000 (Est)" }
+            },
+            "BMW|8 Series": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L I6 Twin-Turbo (840i)", "HP": "335 HP", "0-60": "4.9s (Est)", "MPG": "22 city / 29 hwy", "MSRP": "$89,000 (Est)" }
+            },
+            "BMW|X6": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L I6 Twin-Turbo (xDrive40i)", "HP": "375 HP", "0-60": "5.3s (Est)", "MPG": "21 city / 25 hwy", "MSRP": "$75,000 (Est)" }
+            },
+            "BMW|X1": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (xDrive28i)", "HP": "241 HP", "0-60": "6.2s (Est)", "MPG": "25 city / 34 hwy", "MSRP": "$42,000 (Est)" }
+            },
+            "BMW|X2": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (xDrive28i)", "HP": "241 HP", "0-60": "6.2s (Est)", "MPG": "25 city / 33 hwy", "MSRP": "$45,000 (Est)" }
+            },
+            "BMW|X4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4 (xDrive30i)", "HP": "248 HP", "0-60": "6.0s (Est)", "MPG": "21 city / 28 hwy", "MSRP": "$56,000 (Est)" }
+            },
+            "BMW|i4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (eDrive40)", "HP": "335 HP", "0-60": "5.5s (Est)", "MPG": "100 MPGe", "MSRP": "$53,000 (Est)" }
+            },
+            "BMW|i5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (eDrive40)", "HP": "335 HP", "0-60": "5.7s (Est)", "MPG": "99 MPGe", "MSRP": "$68,000 (Est)" }
+            },
+            "BMW|iX1": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "308 HP", "0-60": "5.4s (Est)", "MPG": "95 MPGe (Est)", "MSRP": "$51,000 (Est)" }
+            },
+            "BMW|iX2": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "308 HP", "0-60": "5.4s (Est)", "MPG": "95 MPGe (Est)", "MSRP": "$53,000 (Est)" }
+            },
+            "BMW|iX3": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "286 HP", "0-60": "6.8s (Est)", "MPG": "90 MPGe (Est)", "MSRP": "$57,000 (Est)" }
+            },
+            "BMW|i3": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "BMW|XM": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "4.4L Twin-Turbo V8 Hybrid", "HP": "644 HP", "0-60": "4.1s (Est)", "MPG": "46 MPGe", "MSRP": "$159,000 (Est)" }
+            },
+
+            // --- Mazda ---
+            "Mazda|Mazda3": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.0L I4", "HP": "148 HP", "0-60": "8.5s", "MPG": "25 city / 33 hwy", "MSRP": "$16,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "191 HP", "0-60": "7.5s (Est)", "MPG": "27 city / 35 hwy (Est)", "MSRP": "$25,000 (Est)" }
+            },
+            "Mazda|Mazda6": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.5L I4", "HP": "170 HP", "0-60": "8.0s", "MPG": "22 city / 30 hwy", "MSRP": "$20,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Mazda|MX-5 Miata": {
+                "2000": { "Engine": "1.8L I4", "HP": "140 HP", "0-60": "7.9s", "MPG": "23 city / 28 hwy", "MSRP": "$21,000" },
+                "2010": { "Engine": "2.0L I4", "HP": "167 HP", "0-60": "6.7s", "MPG": "22 city / 28 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "2.0L I4", "HP": "181 HP", "0-60": "5.7s (Est)", "MPG": "26 city / 34 hwy (Est)", "MSRP": "$30,000 (Est)" }
+            },
+            "Mazda|CX-5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L I4", "HP": "187 HP", "0-60": "8.5s (Est)", "MPG": "26 city / 31 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Mazda|CX-30": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L I4", "HP": "191 HP", "0-60": "8.0s (Est)", "MPG": "26 city / 33 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+            "Mazda|CX-50": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L Turbo I4", "HP": "256 HP", "0-60": "6.6s (Est)", "MPG": "24 city / 30 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Mazda|CX-70": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.3L Turbo I6 Hybrid", "HP": "340 HP", "0-60": "6.0s (Est)", "MPG": "25 city / 28 hwy (Est)", "MSRP": "$51,000 (Est)" }
+            },
+            "Mazda|CX-90": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.3L Turbo I6 Hybrid", "HP": "340 HP", "0-60": "6.3s (Est)", "MPG": "24 city / 28 hwy (Est)", "MSRP": "$48,000 (Est)" }
+            },
+            "Mazda|CX-3": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Mazda|CX-60": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.3L Turbo I6", "HP": "280 HP", "0-60": "7.0s (Est)", "MPG": "24 city / 30 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Mazda|MX-30": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (R-EV Plug-in)", "HP": "170 HP", "0-60": "8.5s (Est)", "MPG": "92 MPGe (Est)", "MSRP": "$35,000 (Est)" }
+            },
+
+            // --- Volkswagen ---
+            "Volkswagen|Golf": {
+                "2000": { "Engine": "2.0L I4", "HP": "115 HP", "0-60": "9.8s", "MPG": "24 city / 31 hwy", "MSRP": "$15,000" },
+                "2010": { "Engine": "2.5L I5", "HP": "170 HP", "0-60": "7.8s", "MPG": "23 city / 30 hwy", "MSRP": "$18,000" },
+                "2025": { "Engine": "Model Not Available (Replaced by GTI/R)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Volkswagen|GTI": {
+                "2000": { "Engine": "1.8L Turbo I4", "HP": "150 HP", "0-60": "7.8s", "MPG": "21 city / 28 hwy", "MSRP": "$19,500" },
+                "2010": { "Engine": "2.0L Turbo I4", "HP": "200 HP", "0-60": "6.8s", "MPG": "24 city / 32 hwy", "MSRP": "$23,500" },
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "260 HP (Est)", "0-60": "5.6s (Est)", "MPG": "25 city / 34 hwy (Est)", "MSRP": "$33,000 (Est)" }
+            },
+            "Volkswagen|Jetta": {
+                "2000": { "Engine": "2.0L I4", "HP": "115 HP", "0-60": "9.5s", "MPG": "24 city / 31 hwy", "MSRP": "$17,000" },
+                "2010": { "Engine": "2.5L I5", "HP": "170 HP", "0-60": "8.1s", "MPG": "23 city / 30 hwy", "MSRP": "$17,600" },
+                "2025": { "Engine": "1.5L Turbo I4", "HP": "158 HP", "0-60": "7.6s (Est)", "MPG": "29 city / 42 hwy (Est)", "MSRP": "$23,000 (Est)" }
+            },
+            "Volkswagen|Tiguan": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.0L Turbo I4", "HP": "200 HP", "0-60": "8.2s", "MPG": "20 city / 26 hwy", "MSRP": "$24,000" },
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "184 HP", "0-60": "8.7s (Est)", "MPG": "24 city / 31 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Volkswagen|Atlas": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "269 HP", "0-60": "7.3s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$39,000 (Est)" }
+            },
+            "Volkswagen|Passat": {
+                "2000": { "Engine": "1.8L Turbo I4", "HP": "150 HP", "0-60": "8.5s", "MPG": "21 city / 30 hwy", "MSRP": "$21,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Volkswagen|Arteon": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Volkswagen|Golf R": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "315 HP (Est)", "0-60": "4.5s (Est)", "MPG": "23 city / 30 hwy (Est)", "MSRP": "$46,000 (Est)" }
+            },
+            "Volkswagen|ID.4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "201 HP (Single Motor)", "0-60": "7.4s (Est)", "MPG": "107 MPGe", "MSRP": "$41,000 (Est)" }
+            },
+            "Volkswagen|ID.7": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "282 HP", "0-60": "6.0s (Est)", "MPG": "100 MPGe (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            "Volkswagen|Atlas Cross Sport": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "269 HP", "0-60": "7.5s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Volkswagen|Taos": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.5L Turbo I4", "HP": "158 HP", "0-60": "8.8s (Est)", "MPG": "28 city / 36 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+
+            // --- Chevy ---
+            "Chevy|Camaro": {
+                "2000": { "Engine": "3.8L V6", "HP": "200 HP", "0-60": "7.0s", "MPG": "19 city / 28 hwy", "MSRP": "$18,500" },
+                "2010": { "Engine": "3.6L V6", "HP": "304 HP", "0-60": "6.0s", "MPG": "17 city / 29 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Chevy|Corvette": {
+                "2000": { "Engine": "5.7L V8 (LS1)", "HP": "345 HP", "0-60": "4.9s", "MPG": "18 city / 27 hwy", "MSRP": "$39,000" },
+                "2010": { "Engine": "6.2L V8 (LS3)", "HP": "430 HP", "0-60": "4.0s", "MPG": "16 city / 26 hwy", "MSRP": "$49,000" },
+                "2025": { "Engine": "6.2L V8 (LT2)", "HP": "490 HP", "0-60": "2.9s (Est)", "MPG": "16 city / 24 hwy (Est)", "MSRP": "$69,000 (Est)" }
+            },
+            "Chevy|Malibu": {
+                "2000": { "Engine": "2.4L I4", "HP": "150 HP", "0-60": "9.5s", "MPG": "23 city / 32 hwy", "MSRP": "$17,000" },
+                "2010": { "Engine": "2.4L I4", "HP": "169 HP", "0-60": "9.0s", "MPG": "22 city / 33 hwy", "MSRP": "$22,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Chevy|Equinox": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.4L I4", "HP": "182 HP", "0-60": "8.8s", "MPG": "22 city / 32 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "1.5L Turbo I4", "HP": "175 HP", "0-60": "8.8s (Est)", "MPG": "26 city / 31 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Chevy|Tahoe": {
+                "2000": { "Engine": "5.3L V8", "HP": "285 HP", "0-60": "8.5s", "MPG": "14 city / 18 hwy", "MSRP": "$27,000" },
+                "2010": { "Engine": "5.3L V8", "HP": "320 HP", "0-60": "7.5s", "MPG": "15 city / 21 hwy", "MSRP": "$37,000" },
+                "2025": { "Engine": "5.3L V8", "HP": "355 HP", "0-60": "7.0s (Est)", "MPG": "15 city / 20 hwy (Est)", "MSRP": "$58,000 (Est)" }
+            },
+            "Chevy|Silverado": {
+                "2000": { "Engine": "4.8L V8", "HP": "255 HP", "0-60": "9.0s", "MPG": "15 city / 19 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "5.3L V8", "HP": "315 HP", "0-60": "7.0s", "MPG": "15 city / 21 hwy", "MSRP": "$24,000" },
+                "2025": { "Engine": "2.7L Turbo I4", "HP": "310 HP", "0-60": "7.0s (Est)", "MPG": "19 city / 22 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Chevy|Blazer": {
+                "2000": { "Engine": "4.3L V6", "HP": "190 HP", "0-60": "9.2s", "MPG": "15 city / 19 hwy", "MSRP": "$23,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "228 HP", "0-60": "7.0s (Est)", "MPG": "22 city / 27 hwy (Est)", "MSRP": "$36,000 (Est)" }
+            },
+            "Chevy|Blazer EV": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "288 HP", "0-60": "6.0s (Est)", "MPG": "100 MPGe (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Chevy|Equinox EV": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "210 HP", "0-60": "7.5s (Est)", "MPG": "105 MPGe (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Chevy|Suburban": {
+                "2000": { "Engine": "5.3L V8", "HP": "285 HP", "0-60": "9.0s", "MPG": "14 city / 18 hwy", "MSRP": "$30,000" },
+                "2010": { "Engine": "5.3L V8", "HP": "320 HP", "0-60": "8.0s", "MPG": "15 city / 21 hwy", "MSRP": "$40,000" },
+                "2025": { "Engine": "5.3L V8", "HP": "355 HP", "0-60": "7.5s (Est)", "MPG": "15 city / 20 hwy (Est)", "MSRP": "$62,000 (Est)" }
+            },
+            "Chevy|Trailblazer": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.3L Turbo I3", "HP": "155 HP", "0-60": "9.0s (Est)", "MPG": "29 city / 33 hwy (Est)", "MSRP": "$25,000 (Est)" }
+            },
+            "Chevy|Traverse": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.6L V6", "HP": "288 HP", "0-60": "8.5s", "MPG": "17 city / 24 hwy", "MSRP": "$30,000" },
+                "2025": { "Engine": "2.5L Turbo I4", "HP": "328 HP", "0-60": "6.5s (Est)", "MPG": "21 city / 28 hwy (Est)", "MSRP": "$39,000 (Est)" }
+            },
+            "Chevy|Trax": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.2L Turbo I3", "HP": "137 HP", "0-60": "8.8s (Est)", "MPG": "28 city / 32 hwy (Est)", "MSRP": "$21,500 (Est)" }
+            },
+            "Chevy|Colorado": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.7L I5", "HP": "242 HP", "0-60": "8.0s", "MPG": "17 city / 23 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "2.7L Turbo I4", "HP": "237 HP", "0-60": "7.5s (Est)", "MPG": "20 city / 25 hwy (Est)", "MSRP": "$31,000 (Est)" }
+            },
+            "Chevy|Silverado EV": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "510 HP (Est)", "0-60": "4.5s (Est)", "MPG": "80 MPGe (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            "Chevy|Express": {
+                "2000": { "Engine": "5.7L V8", "HP": "255 HP", "0-60": "10.0s", "MPG": "13 city / 17 hwy", "MSRP": "$23,000" },
+                "2010": { "Engine": "5.3L V8", "HP": "310 HP", "0-60": "8.5s", "MPG": "13 city / 17 hwy", "MSRP": "$28,000" },
+                "2025": { "Engine": "6.6L V8", "HP": "401 HP", "0-60": "8.0s (Est)", "MPG": "12 city / 16 hwy (Est)", "MSRP": "$39,000 (Est)" }
+            },
+
+            // --- Subaru ---
+            "Subaru|BRZ": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Flat-4", "HP": "228 HP", "0-60": "6.1s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$30,000 (Est)" }
+            },
+            "Subaru|Impreza": {
+                "2000": { "Engine": "2.2L Flat-4", "HP": "142 HP", "0-60": "9.0s", "MPG": "22 city / 28 hwy", "MSRP": "$16,500" },
+                "2010": { "Engine": "2.5L Flat-4", "HP": "170 HP", "0-60": "8.5s", "MPG": "20 city / 27 hwy", "MSRP": "$18,000" },
+                "2025": { "Engine": "2.0L Flat-4", "HP": "152 HP", "0-60": "8.7s (Est)", "MPG": "28 city / 36 hwy (Est)", "MSRP": "$23,000 (Est)" }
+            },
+            "Subaru|Legacy": {
+                "2000": { "Engine": "2.5L Flat-4", "HP": "165 HP", "0-60": "8.0s", "MPG": "20 city / 26 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "2.5L Flat-4", "HP": "170 HP", "0-60": "8.8s", "MPG": "23 city / 31 hwy", "MSRP": "$20,000" },
+                "2025": { "Engine": "2.5L Flat-4", "HP": "182 HP", "0-60": "8.4s (Est)", "MPG": "27 city / 35 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+            "Subaru|WRX": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.5L Turbo Flat-4", "HP": "265 HP", "0-60": "4.7s", "MPG": "19 city / 25 hwy", "MSRP": "$25,000" },
+                "2025": { "Engine": "2.4L Turbo Flat-4", "HP": "271 HP", "0-60": "5.5s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$32,000 (Est)" }
+            },
+            "Subaru|Ascent": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Turbo Flat-4", "HP": "260 HP", "0-60": "6.9s (Est)", "MPG": "20 city / 26 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Subaru|Crosstrek": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L Flat-4", "HP": "182 HP", "0-60": "7.8s (Est)", "MPG": "27 city / 34 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+            "Subaru|Forester": {
+                "2000": { "Engine": "2.5L Flat-4", "HP": "165 HP", "0-60": "9.0s", "MPG": "21 city / 26 hwy", "MSRP": "$20,000" },
+                "2010": { "Engine": "2.5L Flat-4", "HP": "170 HP", "0-60": "9.0s", "MPG": "20 city / 26 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "2.5L Flat-4", "HP": "180 HP (Est)", "0-60": "8.8s (Est)", "MPG": "26 city / 33 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Subaru|Outback": {
+                "2000": { "Engine": "2.5L Flat-4", "HP": "165 HP", "0-60": "9.0s", "MPG": "20 city / 26 hwy", "MSRP": "$22,000" },
+                "2010": { "Engine": "2.5L Flat-4", "HP": "170 HP", "0-60": "9.5s", "MPG": "22 city / 29 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "2.5L Flat-4", "HP": "182 HP", "0-60": "8.5s (Est)", "MPG": "26 city / 33 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Subaru|Solterra": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "215 HP", "0-60": "6.5s (Est)", "MPG": "93 MPGe", "MSRP": "$46,000 (Est)" }
+            },
+
+            // --- Nissan ---
+            "Nissan|Altima": {
+                "2000": { "Engine": "2.4L I4", "HP": "155 HP", "0-60": "8.5s", "MPG": "23 city / 30 hwy", "MSRP": "$16,500" },
+                "2010": { "Engine": "2.5L I4", "HP": "175 HP", "0-60": "8.0s", "MPG": "23 city / 32 hwy", "MSRP": "$20,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "188 HP", "0-60": "7.5s (Est)", "MPG": "28 city / 39 hwy (Est)", "MSRP": "$27,000 (Est)" }
+            },
+            "Nissan|Sentra": {
+                "2000": { "Engine": "1.8L I4", "HP": "126 HP", "0-60": "9.5s", "MPG": "25 city / 33 hwy", "MSRP": "$12,000" },
+                "2010": { "Engine": "2.0L I4", "HP": "140 HP", "0-60": "9.0s", "MPG": "26 city / 34 hwy", "MSRP": "$16,000" },
+                "2025": { "Engine": "2.0L I4", "HP": "149 HP", "0-60": "9.2s (Est)", "MPG": "29 city / 39 hwy (Est)", "MSRP": "$22,000 (Est)" }
+            },
+            "Nissan|Versa": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "1.8L I4", "HP": "122 HP", "0-60": "9.5s", "MPG": "28 city / 34 hwy", "MSRP": "$13,000" },
+                "2025": { "Engine": "1.6L I4", "HP": "122 HP", "0-60": "10.4s (Est)", "MPG": "32 city / 40 hwy (Est)", "MSRP": "$18,000 (Est)" }
+            },
+            "Nissan|Z": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.7L V6 (370Z)", "HP": "332 HP", "0-60": "5.0s", "MPG": "18 city / 26 hwy", "MSRP": "$30,000" },
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "400 HP", "0-60": "4.3s (Est)", "MPG": "19 city / 28 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Nissan|Rogue": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.5L I4", "HP": "170 HP", "0-60": "9.1s", "MPG": "22 city / 27 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "1.5L Turbo I3", "HP": "201 HP", "0-60": "7.5s (Est)", "MPG": "30 city / 37 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Nissan|Pathfinder": {
+                "2000": { "Engine": "3.3L V6", "HP": "170 HP", "0-60": "10.0s", "MPG": "15 city / 18 hwy", "MSRP": "$28,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "266 HP", "0-60": "7.5s", "MPG": "15 city / 22 hwy", "MSRP": "$29,000" },
+                "2025": { "Engine": "3.5L V6", "HP": "284 HP", "0-60": "6.7s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Nissan|Titan": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "5.6L V8", "HP": "317 HP", "0-60": "7.0s", "MPG": "13 city / 18 hwy", "MSRP": "$27,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Nissan|Ariya": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "214 HP (Single Motor)", "0-60": "7.2s (Est)", "MPG": "105 MPGe (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Nissan|Armada": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "5.6L V8", "HP": "400 HP", "0-60": "6.0s (Est)", "MPG": "14 city / 19 hwy (Est)", "MSRP": "$53,000 (Est)" }
+            },
+            "Nissan|Kicks": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.6L I4", "HP": "122 HP", "0-60": "9.7s (Est)", "MPG": "31 city / 36 hwy (Est)", "MSRP": "$22,000 (Est)" }
+            },
+            "Nissan|Leaf": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "147 HP", "0-60": "7.5s (Est)", "MPG": "111 MPGe (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Nissan|Murano": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "260 HP", "0-60": "7.0s", "MPG": "18 city / 23 hwy", "MSRP": "$29,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Nissan|Frontier": {
+                "2000": { "Engine": "3.3L V6", "HP": "170 HP", "0-60": "10.0s", "MPG": "15 city / 18 hwy", "MSRP": "$18,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "261 HP", "0-60": "7.5s", "MPG": "15 city / 20 hwy", "MSRP": "$19,000" },
+                "2025": { "Engine": "3.8L V6", "HP": "310 HP", "0-60": "7.0s (Est)", "MPG": "18 city / 24 hwy (Est)", "MSRP": "$31,000 (Est)" }
+            },
+            "Nissan|NV": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+
+            // --- Porsche ---
+            "Porsche|911": {
+                "2000": { "Engine": "3.4L Flat-6 (Carrera)", "HP": "300 HP", "0-60": "4.9s", "MPG": "17 city / 25 hwy", "MSRP": "$65,000" },
+                "2010": { "Engine": "3.6L Flat-6 (Carrera)", "HP": "345 HP", "0-60": "4.5s", "MPG": "19 city / 27 hwy", "MSRP": "$78,000" },
+                "2025": { "Engine": "3.0L Twin-Turbo Flat-6 (Carrera)", "HP": "379 HP", "0-60": "3.8s (Est)", "MPG": "18 city / 24 hwy (Est)", "MSRP": "$115,000 (Est)" }
+            },
+            "Porsche|Cayenne": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.6L V6", "HP": "300 HP", "0-60": "7.5s", "MPG": "16 city / 23 hwy", "MSRP": "$47,000" },
+                "2025": { "Engine": "3.0L Turbo V6", "HP": "348 HP", "0-60": "5.4s (Est)", "MPG": "18 city / 23 hwy (Est)", "MSRP": "$82,000 (Est)" }
+            },
+            "Porsche|Macan": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "261 HP", "0-60": "6.0s (Est)", "MPG": "19 city / 25 hwy (Est)", "MSRP": "$61,000 (Est)" }
+            },
+            "Porsche|718 Boxster": {
+                "2000": { "Engine": "2.7L Flat-6", "HP": "217 HP", "0-60": "6.5s", "MPG": "20 city / 28 hwy", "MSRP": "$42,000" },
+                "2010": { "Engine": "2.9L Flat-6", "HP": "255 HP", "0-60": "5.6s", "MPG": "20 city / 29 hwy", "MSRP": "$48,000" },
+                "2025": { "Engine": "2.0L Turbo Flat-4", "HP": "300 HP", "0-60": "4.7s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$68,000 (Est)" }
+            },
+            "Porsche|718 Cayman": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.9L Flat-6", "HP": "265 HP", "0-60": "5.5s", "MPG": "20 city / 29 hwy", "MSRP": "$51,000" },
+                "2025": { "Engine": "2.0L Turbo Flat-4", "HP": "300 HP", "0-60": "4.9s (Est)", "MPG": "20 city / 27 hwy (Est)", "MSRP": "$70,000 (Est)" }
+            },
+            "Porsche|Panamera": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "4.8L V8 (4S)", "HP": "400 HP", "0-60": "4.8s", "MPG": "16 city / 24 hwy", "MSRP": "$93,000" },
+                "2025": { "Engine": "2.9L Twin-Turbo V6", "HP": "348 HP", "0-60": "5.0s (Est)", "MPG": "19 city / 25 hwy (Est)", "MSRP": "$103,000 (Est)" }
+            },
+            "Porsche|Taycan": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "402 HP (Base)", "0-60": "4.5s (Est)", "MPG": "80 MPGe (Est)", "MSRP": "$95,000 (Est)" }
+            },
+            "Porsche|Cayenne Coupe": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Turbo V6", "HP": "348 HP", "0-60": "5.4s (Est)", "MPG": "17 city / 22 hwy (Est)", "MSRP": "$87,000 (Est)" }
+            },
+            "Porsche|Macan EV": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "402 HP (Est)", "0-60": "4.9s (Est)", "MPG": "90 MPGe (Est)", "MSRP": "$81,000 (Est)" }
+            },
+
+            // --- Mercedes ---
+            "Mercedes|C-Class": {
+                "2000": { "Engine": "2.3L I4 (C230)", "HP": "185 HP", "0-60": "7.5s", "MPG": "21 city / 28 hwy", "MSRP": "$33,000" },
+                "2010": { "Engine": "3.0L V6 (C300)", "HP": "228 HP", "0-60": "6.5s", "MPG": "18 city / 26 hwy", "MSRP": "$34,000" },
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid (C300)", "HP": "255 HP", "0-60": "5.9s (Est)", "MPG": "25 city / 35 hwy (Est)", "MSRP": "$48,000 (Est)" }
+            },
+            "Mercedes|E-Class": {
+                "2000": { "Engine": "3.2L V6 (E320)", "HP": "221 HP", "0-60": "6.8s", "MPG": "20 city / 28 hwy", "MSRP": "$47,000" },
+                "2010": { "Engine": "3.5L V6 (E350)", "HP": "268 HP", "0-60": "6.5s", "MPG": "17 city / 25 hwy", "MSRP": "$51,000" },
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid (E350)", "HP": "255 HP", "0-60": "6.1s (Est)", "MPG": "24 city / 33 hwy (Est)", "MSRP": "$65,000 (Est)" }
+            },
+            "Mercedes|S-Class": {
+                "2000": { "Engine": "4.3L V8 (S430)", "HP": "275 HP", "0-60": "6.5s", "MPG": "17 city / 24 hwy", "MSRP": "$75,000" },
+                "2010": { "Engine": "5.5L V8 (S550)", "HP": "382 HP", "0-60": "5.4s", "MPG": "15 city / 23 hwy", "MSRP": "$92,000" },
+                "2025": { "Engine": "3.0L I6 Turbo Hybrid (S500)", "HP": "429 HP", "0-60": "4.8s (Est)", "MPG": "22 city / 30 hwy (Est)", "MSRP": "$115,000 (Est)" }
+            },
+            "Mercedes|GLC": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid (GLC 300)", "HP": "255 HP", "0-60": "6.2s (Est)", "MPG": "24 city / 31 hwy (Est)", "MSRP": "$51,000 (Est)" }
+            },
+            "Mercedes|GLE": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid (GLE 350)", "HP": "255 HP", "0-60": "6.6s (Est)", "MPG": "22 city / 29 hwy (Est)", "MSRP": "$65,000 (Est)" }
+            },
+            "Mercedes|G-Class": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "5.5L V8 (G550)", "HP": "382 HP", "0-60": "6.0s", "MPG": "12 city / 15 hwy", "MSRP": "$107,000" },
+                "2025": { "Engine": "4.0L V8 Bi-Turbo (G550)", "HP": "416 HP", "0-60": "5.6s (Est)", "MPG": "13 city / 16 hwy (Est)", "MSRP": "$150,000 (Est)" }
+            },
+            "Mercedes|CLA": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo", "HP": "221 HP", "0-60": "6.3s (Est)", "MPG": "26 city / 36 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Mercedes|GLA": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo", "HP": "221 HP", "0-60": "6.8s (Est)", "MPG": "25 city / 34 hwy (Est)", "MSRP": "$43,000 (Est)" }
+            },
+            "Mercedes|GLB": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo", "HP": "221 HP", "0-60": "6.9s (Est)", "MPG": "24 city / 32 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Mercedes|GLS": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L I6 Turbo Hybrid (GLS 450)", "HP": "375 HP", "0-60": "5.9s (Est)", "MPG": "19 city / 24 hwy (Est)", "MSRP": "$87,000 (Est)" }
+            },
+            "Mercedes|EQS": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (450+)", "HP": "329 HP", "0-60": "5.9s (Est)", "MPG": "97 MPGe", "MSRP": "$106,000 (Est)" }
+            },
+            "Mercedes|Sprinter": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "170 HP", "0-60": "10.0s (Est)", "MPG": "17 city / 22 hwy (Est)", "MSRP": "$43,000 (Est)" }
+            },
+            "Mercedes|AMG GT": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "4.0L Twin-Turbo V8", "HP": "577 HP", "0-60": "3.1s (Est)", "MPG": "15 city / 21 hwy (Est)", "MSRP": "$180,000 (Est)" }
+            },
+            "Mercedes|SL": {
+                "2000": { "Engine": "5.0L V8 (SL500)", "HP": "302 HP", "0-60": "6.0s", "MPG": "17 city / 24 hwy", "MSRP": "$82,000" },
+                "2010": { "Engine": "5.5L V8 (SL550)", "HP": "382 HP", "0-60": "5.3s", "MPG": "16 city / 24 hwy", "MSRP": "$102,000" },
+                "2025": { "Engine": "4.0L Twin-Turbo V8 (SL 63)", "HP": "577 HP", "0-60": "3.5s (Est)", "MPG": "16 city / 21 hwy (Est)", "MSRP": "$185,000 (Est)" }
+            },
+            "Mercedes|EQE": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (350+)", "HP": "288 HP", "0-60": "6.2s (Est)", "MPG": "100 MPGe", "MSRP": "$77,000 (Est)" }
+            },
+            "Mercedes|EQB": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (300)", "HP": "225 HP", "0-60": "7.5s (Est)", "MPG": "98 MPGe", "MSRP": "$55,000 (Est)" }
+            },
+            "Mercedes|EQS": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (450+)", "HP": "329 HP", "0-60": "5.9s (Est)", "MPG": "97 MPGe", "MSRP": "$106,000 (Est)" }
+            },
+            "Mercedes|CLE": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid (CLE 300)", "HP": "255 HP", "0-60": "6.2s (Est)", "MPG": "26 city / 35 hwy (Est)", "MSRP": "$57,000 (Est)" }
+            },
+            "Mercedes|CLS": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Mercedes|Metris": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Mercedes|EQC": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Mercedes|EQG": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "577 HP (Est)", "0-60": "4.5s (Est)", "MPG": "70 MPGe (Est)", "MSRP": "$180,000 (Est)" }
+            },
+
+            // --- Maserati ---
+            "Maserati|Ghibli": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "345 HP", "0-60": "5.5s (Est)", "MPG": "18 city / 25 hwy (Est)", "MSRP": "$87,000 (Est)" }
+            },
+            "Maserati|Quattroporte": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "4.2L V8", "HP": "400 HP", "0-60": "5.6s", "MPG": "13 city / 20 hwy", "MSRP": "$110,000" },
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "424 HP", "0-60": "4.7s (Est)", "MPG": "17 city / 24 hwy (Est)", "MSRP": "$140,000 (Est)" }
+            },
+            "Maserati|Levante": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "345 HP", "0-60": "5.8s (Est)", "MPG": "16 city / 22 hwy (Est)", "MSRP": "$95,000 (Est)" }
+            },
+            "Maserati|MC20": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "621 HP", "0-60": "2.9s (Est)", "MPG": "15 city / 20 hwy (Est)", "MSRP": "$217,000 (Est)" }
+            },
+            "Maserati|Grecale": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4 Turbo Hybrid", "HP": "296 HP", "0-60": "5.6s (Est)", "MPG": "22 city / 29 hwy (Est)", "MSRP": "$65,000 (Est)" }
+            },
+            "Maserati|GranTurismo": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "4.2L V8", "HP": "405 HP", "0-60": "5.1s", "MPG": "13 city / 20 hwy", "MSRP": "$115,000" },
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "490 HP", "0-60": "3.9s (Est)", "MPG": "18 city / 25 hwy (Est)", "MSRP": "$175,000 (Est)" }
+            },
+
+            // --- Kia ---
+            "Kia|Forte": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.0L I4", "HP": "156 HP", "0-60": "8.5s", "MPG": "25 city / 34 hwy", "MSRP": "$14,000" },
+                "2025": { "Engine": "2.0L I4", "HP": "147 HP", "0-60": "8.8s (Est)", "MPG": "28 city / 39 hwy (Est)", "MSRP": "$21,000 (Est)" }
+            },
+            "Kia|K5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.6L Turbo I4", "HP": "180 HP", "0-60": "7.0s (Est)", "MPG": "27 city / 37 hwy (Est)", "MSRP": "$26,000 (Est)" }
+            },
+            "Kia|Rio": {
+                "2000": { "Engine": "1.5L I4", "HP": "92 HP", "0-60": "11.0s", "MPG": "26 city / 33 hwy", "MSRP": "$9,000" },
+                "2010": { "Engine": "1.6L I4", "HP": "110 HP", "0-60": "10.0s", "MPG": "27 city / 36 hwy", "MSRP": "$12,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Kia|Stinger": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Kia|Sorento": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "276 HP", "0-60": "7.5s", "MPG": "20 city / 26 hwy", "MSRP": "$22,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "191 HP", "0-60": "9.0s (Est)", "MPG": "24 city / 29 hwy (Est)", "MSRP": "$33,000 (Est)" }
+            },
+            "Kia|Telluride": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.8L V6", "HP": "291 HP", "0-60": "7.5s (Est)", "MPG": "20 city / 26 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Kia|EV6": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (Standard Range)", "HP": "167 HP", "0-60": "8.0s (Est)", "MPG": "117 MPGe", "MSRP": "$45,000 (Est)" }
+            },
+            "Kia|EV9": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (Standard Range)", "HP": "215 HP", "0-60": "7.8s (Est)", "MPG": "88 MPGe", "MSRP": "$55,000 (Est)" }
+            },
+            "Kia|Carnival": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L V6", "HP": "290 HP", "0-60": "7.0s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Kia|Niro": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.6L Hybrid I4", "HP": "139 HP", "0-60": "9.5s (Est)", "MPG": "53 city / 45 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Kia|Seltos": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4", "HP": "146 HP", "0-60": "9.5s (Est)", "MPG": "28 city / 34 hwy (Est)", "MSRP": "$24,000 (Est)" }
+            },
+            "Kia|Soul": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4", "HP": "147 HP", "0-60": "8.5s (Est)", "MPG": "29 city / 35 hwy (Est)", "MSRP": "$21,000 (Est)" }
+            },
+            "Kia|Sportage": {
+                "2000": { "Engine": "2.0L I4", "HP": "130 HP", "0-60": "11.0s", "MPG": "19 city / 22 hwy", "MSRP": "$18,000" },
+                "2010": { "Engine": "2.4L I4", "HP": "176 HP", "0-60": "9.5s", "MPG": "21 city / 28 hwy", "MSRP": "$19,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "187 HP", "0-60": "8.8s (Est)", "MPG": "25 city / 32 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+
+            // --- Lexus ---
+            "Lexus|IS": {
+                "2000": { "Engine": "3.0L I6 (IS 300)", "HP": "215 HP", "0-60": "7.1s", "MPG": "18 city / 23 hwy", "MSRP": "$32,000" },
+                "2010": { "Engine": "2.5L V6 (IS 250)", "HP": "204 HP", "0-60": "7.7s", "MPG": "21 city / 29 hwy", "MSRP": "$34,000" },
+                "2025": { "Engine": "3.5L V6 (IS 350)", "HP": "311 HP", "0-60": "5.6s (Est)", "MPG": "20 city / 28 hwy (Est)", "MSRP": "$46,000 (Est)" }
+            },
+            "Lexus|ES": {
+                "2000": { "Engine": "3.0L V6 (ES 300)", "HP": "210 HP", "0-60": "7.7s", "MPG": "19 city / 26 hwy", "MSRP": "$35,000" },
+                "2010": { "Engine": "3.5L V6 (ES 350)", "HP": "268 HP", "0-60": "6.8s", "MPG": "19 city / 27 hwy", "MSRP": "$36,000" },
+                "2025": { "Engine": "3.5L V6 (ES 350)", "HP": "302 HP", "0-60": "6.6s (Est)", "MPG": "22 city / 32 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Lexus|LS": {
+                "2000": { "Engine": "4.0L V8 (LS 400)", "HP": "290 HP", "0-60": "6.3s", "MPG": "18 city / 25 hwy", "MSRP": "$55,000" },
+                "2010": { "Engine": "4.6L V8 (LS 460)", "HP": "380 HP", "0-60": "5.7s", "MPG": "16 city / 24 hwy", "MSRP": "$66,000" },
+                "2025": { "Engine": "3.4L Twin-Turbo V6 (LS 500)", "HP": "416 HP", "0-60": "4.6s (Est)", "MPG": "18 city / 28 hwy (Est)", "MSRP": "$82,000 (Est)" }
+            },
+            "Lexus|RX": {
+                "2000": { "Engine": "3.0L V6 (RX 300)", "HP": "220 HP", "0-60": "8.5s", "MPG": "18 city / 24 hwy", "MSRP": "$33,000" },
+                "2010": { "Engine": "3.5L V6 (RX 350)", "HP": "275 HP", "0-60": "7.5s", "MPG": "18 city / 24 hwy", "MSRP": "$39,000" },
+                "2025": { "Engine": "2.4L Turbo I4 (RX 350)", "HP": "275 HP", "0-60": "7.2s (Est)", "MPG": "22 city / 29 hwy (Est)", "MSRP": "$50,000 (Est)" }
+            },
+            "Lexus|LX": {
+                "2000": { "Engine": "4.7L V8 (LX 470)", "HP": "230 HP", "0-60": "10.0s", "MPG": "13 city / 16 hwy", "MSRP": "$60,000" },
+                "2010": { "Engine": "5.7L V8 (LX 570)", "HP": "383 HP", "0-60": "7.5s", "MPG": "12 city / 18 hwy", "MSRP": "$78,000" },
+                "2025": { "Engine": "3.4L Twin-Turbo V6 (LX 600)", "HP": "409 HP", "0-60": "6.5s (Est)", "MPG": "17 city / 22 hwy (Est)", "MSRP": "$95,000 (Est)" }
+            },
+            "Lexus|GX": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "4.6L V8 (GX 460)", "HP": "301 HP", "0-60": "7.8s", "MPG": "15 city / 20 hwy", "MSRP": "$51,000" },
+                "2025": { "Engine": "3.4L Twin-Turbo V6 (GX 550)", "HP": "349 HP", "0-60": "6.5s (Est)", "MPG": "15 city / 20 hwy (Est)", "MSRP": "$65,000 (Est)" }
+            },
+            "Lexus|NX": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L I4 (NX 250)", "HP": "203 HP", "0-60": "8.5s (Est)", "MPG": "26 city / 33 hwy (Est)", "MSRP": "$40,000 (Est)" }
+            },
+            "Lexus|RC": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L V6 (RC 350)", "HP": "311 HP", "0-60": "5.8s (Est)", "MPG": "20 city / 28 hwy (Est)", "MSRP": "$48,000 (Est)" }
+            },
+            "Lexus|LC": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "5.0L V8 (LC 500)", "HP": "471 HP", "0-60": "4.4s (Est)", "MPG": "16 city / 25 hwy (Est)", "MSRP": "$99,000 (Est)" }
+            },
+            "Lexus|UX": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Hybrid I4 (UX 300h)", "HP": "196 HP", "0-60": "8.0s (Est)", "MPG": "41 city / 38 hwy (Est)", "MSRP": "$37,000 (Est)" }
+            },
+            "Lexus|RZ": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RZ 450e)", "HP": "308 HP", "0-60": "5.0s (Est)", "MPG": "90 MPGe (Est)", "MSRP": "$60,000 (Est)" }
+            },
+            "Lexus|TX": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.4L Turbo I4 (TX 350)", "HP": "275 HP", "0-60": "7.8s (Est)", "MPG": "21 city / 27 hwy (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            
+            // --- Acura ---
+            "Acura|Integra": {
+                "2000": { "Engine": "1.8L I4 (GS-R)", "HP": "170 HP", "0-60": "7.0s", "MPG": "24 city / 30 hwy", "MSRP": "$22,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.5L Turbo I4", "HP": "200 HP", "0-60": "7.0s (Est)", "MPG": "30 city / 37 hwy (Est)", "MSRP": "$32,000 (Est)" }
+            },
+            "Acura|TLX": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "272 HP", "0-60": "6.0s (Est)", "MPG": "22 city / 31 hwy (Est)", "MSRP": "$46,000 (Est)" }
+            },
+            "Acura|RDX": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.3L Turbo I4", "HP": "240 HP", "0-60": "7.0s", "MPG": "19 city / 24 hwy", "MSRP": "$33,000" },
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "272 HP", "0-60": "6.5s (Est)", "MPG": "21 city / 27 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Acura|MDX": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.7L V6", "HP": "300 HP", "0-60": "6.5s", "MPG": "16 city / 21 hwy", "MSRP": "$43,000" },
+                "2025": { "Engine": "3.5L V6", "HP": "290 HP", "0-60": "6.5s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$52,000 (Est)" }
+            },
+            "Acura|ZDX": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.7L V6", "HP": "300 HP", "0-60": "6.5s", "MPG": "16 city / 23 hwy", "MSRP": "$46,000" },
+                "2025": { "Engine": "Electric (ZDX A-Spec)", "HP": "340 HP", "0-60": "5.0s (Est)", "MPG": "90 MPGe (Est)", "MSRP": "$65,000 (Est)" }
+            },
+
+            // --- Infiniti ---
+            "Infiniti|Q50": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "300 HP", "0-60": "5.2s (Est)", "MPG": "20 city / 29 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Infiniti|QX50": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L VC-Turbo I4", "HP": "268 HP", "0-60": "6.5s (Est)", "MPG": "23 city / 29 hwy (Est)", "MSRP": "$43,000 (Est)" }
+            },
+            "Infiniti|QX55": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L VC-Turbo I4", "HP": "268 HP", "0-60": "6.4s (Est)", "MPG": "22 city / 28 hwy (Est)", "MSRP": "$50,000 (Est)" }
+            },
+            "Infiniti|QX60": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L V6", "HP": "295 HP", "0-60": "6.7s (Est)", "MPG": "21 city / 26 hwy (Est)", "MSRP": "$53,000 (Est)" }
+            },
+            "Infiniti|QX80": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L Twin-Turbo V6", "HP": "450 HP", "0-60": "5.5s (Est)", "MPG": "15 city / 20 hwy (Est)", "MSRP": "$82,000 (Est)" }
+            },
+
+            // --- Dodge ---
+            "Dodge|Charger": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "250 HP", "0-60": "7.5s", "MPG": "17 city / 25 hwy", "MSRP": "$24,000" },
+                "2025": { "Engine": "3.0L Twin-Turbo I6 (Sixpack)", "HP": "420 HP (Est)", "0-60": "4.5s (Est)", "MPG": "18 city / 28 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Dodge|Charger Daytona": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (R/T)", "HP": "496 HP", "0-60": "4.7s", "MPG": "80 MPGe (Est)", "MSRP": "$50,000 (Est)" }
+            },
+            "Dodge|Challenger": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "250 HP", "0-60": "7.5s", "MPG": "18 city / 25 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Dodge|Durango": {
+                "2000": { "Engine": "5.9L V8", "HP": "245 HP", "0-60": "8.5s", "MPG": "13 city / 17 hwy", "MSRP": "$27,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.6L V6", "HP": "295 HP", "0-60": "7.5s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$42,000 (Est)" }
+            },
+            "Dodge|Hornet": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "268 HP", "0-60": "6.5s (Est)", "MPG": "21 city / 29 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+
+            // --- Hyundai ---
+            "Hyundai|Elantra": {
+                "2000": { "Engine": "2.0L I4", "HP": "140 HP", "0-60": "8.5s", "MPG": "24 city / 32 hwy", "MSRP": "$13,000" },
+                "2010": { "Engine": "2.0L I4", "HP": "138 HP", "0-60": "9.5s", "MPG": "26 city / 34 hwy", "MSRP": "$14,000" },
+                "2025": { "Engine": "2.0L I4", "HP": "147 HP", "0-60": "8.8s (Est)", "MPG": "31 city / 40 hwy (Est)", "MSRP": "$23,000 (Est)" }
+            },
+            "Hyundai|Sonata": {
+                "2000": { "Engine": "2.4L I4", "HP": "149 HP", "0-60": "9.0s", "MPG": "22 city / 30 hwy", "MSRP": "$16,500" },
+                "2010": { "Engine": "2.4L I4", "HP": "175 HP", "0-60": "8.5s", "MPG": "22 city / 32 hwy", "MSRP": "$19,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "191 HP", "0-60": "7.5s (Est)", "MPG": "28 city / 38 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Hyundai|Tucson": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.4L I4", "HP": "176 HP", "0-60": "9.5s", "MPG": "23 city / 31 hwy", "MSRP": "$19,000" },
+                "2025": { "Engine": "2.5L I4", "HP": "187 HP", "0-60": "8.8s (Est)", "MPG": "25 city / 32 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Hyundai|Santa Fe": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.4L I4", "HP": "175 HP", "0-60": "9.5s", "MPG": "20 city / 28 hwy", "MSRP": "$22,000" },
+                "2025": { "Engine": "2.5L Turbo I4", "HP": "277 HP", "0-60": "7.0s (Est)", "MPG": "20 city / 29 hwy (Est)", "MSRP": "$36,000 (Est)" }
+            },
+            "Hyundai|Kona": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L I4", "HP": "147 HP", "0-60": "9.5s (Est)", "MPG": "29 city / 35 hwy (Est)", "MSRP": "$25,000 (Est)" }
+            },
+            "Hyundai|Palisade": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.8L V6", "HP": "291 HP", "0-60": "7.0s (Est)", "MPG": "19 city / 24 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Hyundai|IONIQ 5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "225 HP", "0-60": "7.0s (Est)", "MPG": "114 MPGe", "MSRP": "$45,000 (Est)" }
+            },
+            "Hyundai|IONIQ 6": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "225 HP", "0-60": "7.0s (Est)", "MPG": "127 MPGe", "MSRP": "$47,000 (Est)" }
+            },
+            "Hyundai|Accent": {
+                "2000": { "Engine": "1.5L I4", "HP": "92 HP", "0-60": "11.5s", "MPG": "28 city / 37 hwy", "MSRP": "$10,000" },
+                "2010": { "Engine": "1.6L I4", "HP": "110 HP", "0-60": "10.0s", "MPG": "28 city / 36 hwy", "MSRP": "$13,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Hyundai|Bayon": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.0L Turbo I3", "HP": "100 HP", "0-60": "10.0s (Est)", "MPG": "45 city / 55 hwy (Est)", "MSRP": "$20,000 (Est)" }
+            },
+            "Hyundai|Creta": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.5L I4", "HP": "115 HP", "0-60": "11.0s (Est)", "MPG": "35 city / 45 hwy (Est)", "MSRP": "$20,000 (Est)" }
+            },
+            "Hyundai|NEXO": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Hydrogen Fuel Cell", "HP": "161 HP", "0-60": "9.5s", "MPG": "61 MPGe", "MSRP": "$60,000 (Est)" }
+            },
+            "Hyundai|Santa Cruz": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L I4", "HP": "191 HP", "0-60": "7.5s (Est)", "MPG": "22 city / 26 hwy (Est)", "MSRP": "$29,000 (Est)" }
+            },
+            "Hyundai|Venue": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.6L I4", "HP": "121 HP", "0-60": "10.8s (Est)", "MPG": "30 city / 34 hwy (Est)", "MSRP": "$21,000 (Est)" }
+            },
+
+            // --- Tesla ---
+            "Tesla|Model 3": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "283 HP (Est)", "0-60": "5.8s (Est)", "MPG": "130 MPGe", "MSRP": "$41,000 (Est)" }
+            },
+            "Tesla|Model S": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (Dual Motor)", "HP": "670 HP (Est)", "0-60": "3.1s (Est)", "MPG": "120 MPGe", "MSRP": "$76,000 (Est)" }
+            },
+            "Tesla|Model X": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (Dual Motor)", "HP": "670 HP (Est)", "0-60": "3.8s (Est)", "MPG": "105 MPGe", "MSRP": "$88,000 (Est)" }
+            },
+            "Tesla|Model Y": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "295 HP (Est)", "0-60": "6.6s (Est)", "MPG": "125 MPGe", "MSRP": "$45,000 (Est)" }
+            },
+            "Tesla|Cybertruck": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Tri Motor AWD", "HP": "845 HP", "0-60": "2.6s", "MPG": "N/A (Electric)", "MSRP": "$99,990 (Est)" }
+            },
+            "Tesla|Roadster": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "1,000+ HP (Est)", "0-60": "1.9s (Est)", "MPG": "N/A (Electric)", "MSRP": "$200,000 (Est)" }
+            },
+
+            // --- Ford ---
+            "Ford|Mustang": {
+                "2000": { "Engine": "3.8L V6", "HP": "190 HP", "0-60": "7.5s", "MPG": "18 city / 27 hwy", "MSRP": "$17,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "210 HP", "0-60": "7.0s", "MPG": "16 city / 24 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "2.3L EcoBoost I4", "HP": "315 HP", "0-60": "5.0s (Est)", "MPG": "22 city / 33 hwy (Est)", "MSRP": "$33,000 (Est)" }
+            },
+            "Ford|Mustang Mach-E": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "266 HP", "0-60": "6.1s (Est)", "MPG": "103 MPGe", "MSRP": "$45,000 (Est)" }
+            },
+            "Ford|F-150": {
+                "2000": { "Engine": "4.6L V8", "HP": "220 HP", "0-60": "9.0s", "MPG": "14 city / 18 hwy", "MSRP": "$21,000" },
+                "2010": { "Engine": "4.6L V8", "HP": "292 HP", "0-60": "8.0s", "MPG": "15 city / 21 hwy", "MSRP": "$23,000" },
+                "2025": { "Engine": "2.7L EcoBoost V6", "HP": "325 HP", "0-60": "6.0s (Est)", "MPG": "19 city / 24 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Ford|F-150 Lightning": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (Standard Range)", "HP": "452 HP", "0-60": "4.5s (Est)", "MPG": "70 MPGe", "MSRP": "$55,000 (Est)" }
+            },
+            "Ford|Explorer": {
+                "2000": { "Engine": "4.0L V6", "HP": "205 HP", "0-60": "9.5s", "MPG": "15 city / 20 hwy", "MSRP": "$27,000" },
+                "2010": { "Engine": "4.0L V6", "HP": "210 HP", "0-60": "9.5s", "MPG": "14 city / 20 hwy", "MSRP": "$29,000" },
+                "2025": { "Engine": "2.3L EcoBoost I4", "HP": "300 HP", "0-60": "6.5s (Est)", "MPG": "21 city / 28 hwy (Est)", "MSRP": "$38,000 (Est)" }
+            },
+            "Ford|Escape": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "2.5L I4", "HP": "171 HP", "0-60": "9.5s", "MPG": "21 city / 28 hwy", "MSRP": "$21,000" },
+                "2025": { "Engine": "1.5L EcoBoost I3", "HP": "181 HP", "0-60": "8.5s (Est)", "MPG": "28 city / 34 hwy (Est)", "MSRP": "$27,000 (Est)" }
+            },
+            "Ford|Bronco": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.3L EcoBoost I4", "HP": "300 HP", "0-60": "6.7s (Est)", "MPG": "20 city / 21 hwy (Est)", "MSRP": "$42,000 (Est)" }
+            },
+            "Ford|Bronco Sport": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "1.5L EcoBoost I3", "HP": "181 HP", "0-60": "8.6s (Est)", "MPG": "25 city / 28 hwy (Est)", "MSRP": "$31,000 (Est)" }
+            },
+            "Ford|Edge": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "3.5L V6", "HP": "265 HP", "0-60": "7.5s", "MPG": "17 city / 23 hwy", "MSRP": "$28,000" },
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Ford|Expedition": {
+                "2000": { "Engine": "5.4L V8", "HP": "260 HP", "0-60": "9.0s", "MPG": "13 city / 17 hwy", "MSRP": "$35,000" },
+                "2010": { "Engine": "5.4L V8", "HP": "310 HP", "0-60": "8.5s", "MPG": "13 city / 19 hwy", "MSRP": "$40,000" },
+                "2025": { "Engine": "3.5L EcoBoost V6", "HP": "380 HP", "0-60": "6.5s (Est)", "MPG": "17 city / 23 hwy (Est)", "MSRP": "$62,000 (Est)" }
+            },
+            "Ford|Ford GT": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Ford|Maverick": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.5L Hybrid I4", "HP": "191 HP", "0-60": "7.5s (Est)", "MPG": "40 city / 33 hwy (Est)", "MSRP": "$25,000 (Est)" }
+            },
+            "Ford|Ranger": {
+                "2000": { "Engine": "3.0L V6", "HP": "150 HP", "0-60": "9.5s", "MPG": "17 city / 21 hwy", "MSRP": "$17,000" },
+                "2010": { "Engine": "2.3L I4", "HP": "143 HP", "0-60": "9.0s", "MPG": "21 city / 26 hwy", "MSRP": "$18,000" },
+                "2025": { "Engine": "2.3L EcoBoost I4", "HP": "270 HP", "0-60": "7.0s (Est)", "MPG": "20 city / 24 hwy (Est)", "MSRP": "$35,000 (Est)" }
+            },
+            "Ford|Ranger Raptor": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L EcoBoost V6", "HP": "405 HP", "0-60": "5.5s (Est)", "MPG": "17 city / 21 hwy (Est)", "MSRP": "$58,000 (Est)" }
+            },
+            "Ford|Super Duty": {
+                "2000": { "Engine": "5.4L V8", "HP": "260 HP", "0-60": "10.0s", "MPG": "12 city / 15 hwy", "MSRP": "$27,000" },
+                "2010": { "Engine": "6.8L V10", "HP": "362 HP", "0-60": "9.0s", "MPG": "10 city / 13 hwy", "MSRP": "$30,000" },
+                "2025": { "Engine": "7.3L V8", "HP": "430 HP", "0-60": "8.0s (Est)", "MPG": "12 city / 15 hwy (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            "Ford|Transit": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L V6", "HP": "275 HP", "0-60": "9.5s (Est)", "MPG": "15 city / 19 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Ford|E-Transit": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "266 HP", "0-60": "9.0s (Est)", "MPG": "68 MPGe", "MSRP": "$55,000 (Est)" }
+            },
+
+            // --- Jeep ---
+            "Jeep|Wrangler": {
+                "2000": { "Engine": "4.0L I6", "HP": "190 HP", "0-60": "9.0s", "MPG": "15 city / 17 hwy", "MSRP": "$18,000" },
+                "2010": { "Engine": "3.8L V6", "HP": "202 HP", "0-60": "9.5s", "MPG": "15 city / 19 hwy", "MSRP": "$22,000" },
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "270 HP", "0-60": "7.0s (Est)", "MPG": "20 city / 21 hwy (Est)", "MSRP": "$37,000 (Est)" }
+            },
+            "Jeep|Grand Cherokee": {
+                "2000": { "Engine": "4.0L I6", "HP": "195 HP", "0-60": "9.5s", "MPG": "15 city / 19 hwy", "MSRP": "$29,000" },
+                "2010": { "Engine": "3.7L V6", "HP": "210 HP", "0-60": "10.0s", "MPG": "16 city / 21 hwy", "MSRP": "$30,000" },
+                "2025": { "Engine": "3.6L V6", "HP": "293 HP", "0-60": "7.5s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$44,000 (Est)" }
+            },
+            "Jeep|Gladiator": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.6L V6", "HP": "285 HP", "0-60": "7.2s (Est)", "MPG": "16 city / 23 hwy (Est)", "MSRP": "$42,000 (Est)" }
+            },
+            "Jeep|Compass": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "200 HP", "0-60": "7.8s (Est)", "MPG": "24 city / 32 hwy (Est)", "MSRP": "$28,000 (Est)" }
+            },
+            "Jeep|Renegade": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Jeep|Wagoneer": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo I6", "HP": "420 HP", "0-60": "6.0s (Est)", "MPG": "17 city / 23 hwy (Est)", "MSRP": "$69,000 (Est)" }
+            },
+            "Jeep|Grand Wagoneer": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo I6 (High Output)", "HP": "510 HP", "0-60": "5.5s (Est)", "MPG": "14 city / 20 hwy (Est)", "MSRP": "$95,000 (Est)" }
+            },
+            "Jeep|Cherokee": {
+                "2000": { "Engine": "4.0L I6", "HP": "190 HP", "0-60": "9.5s", "MPG": "15 city / 18 hwy", "MSRP": "$18,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Model Not Available (Discontinued)", "HP": "-", "0-60": "-", "MPG": "-", "MSRP": "-" }
+            },
+            "Jeep|Recon": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "300 HP (Est)", "0-60": "6.0s (Est)", "MPG": "70 MPGe (Est)", "MSRP": "$60,000 (Est)" }
+            },
+            "Jeep|Wagoneer S": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "600 HP (Est)", "0-60": "3.5s (Est)", "MPG": "80 MPGe (Est)", "MSRP": "$75,000 (Est)" }
+            },
+
+            // --- Cadillac ---
+            "Cadillac|CT4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "237 HP", "0-60": "6.5s (Est)", "MPG": "23 city / 34 hwy (Est)", "MSRP": "$37,000 (Est)" }
+            },
+            "Cadillac|CT5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "237 HP", "0-60": "6.5s (Est)", "MPG": "23 city / 33 hwy (Est)", "MSRP": "$40,000 (Est)" }
+            },
+            "Cadillac|Escalade": {
+                "2000": { "Engine": "5.7L V8", "HP": "255 HP", "0-60": "10.0s", "MPG": "13 city / 17 hwy", "MSRP": "$46,000" },
+                "2010": { "Engine": "6.2L V8", "HP": "403 HP", "0-60": "6.5s", "MPG": "14 city / 20 hwy", "MSRP": "$64,000" },
+                "2025": { "Engine": "6.2L V8", "HP": "420 HP", "0-60": "5.9s (Est)", "MPG": "14 city / 19 hwy (Est)", "MSRP": "$83,000 (Est)" }
+            },
+            "Cadillac|Escalade ESV": {
+                "2000": NOT_AVAILABLE,
+                "2010": { "Engine": "6.2L V8", "HP": "403 HP", "0-60": "6.8s", "MPG": "14 city / 20 hwy", "MSRP": "$67,000" },
+                "2025": { "Engine": "6.2L V8", "HP": "420 HP", "0-60": "6.2s (Est)", "MPG": "14 city / 19 hwy (Est)", "MSRP": "$87,000 (Est)" }
+            },
+            "Cadillac|XT4": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "235 HP", "0-60": "7.5s (Est)", "MPG": "24 city / 30 hwy (Est)", "MSRP": "$39,000 (Est)" }
+            },
+            "Cadillac|XT5": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "235 HP", "0-60": "7.5s (Est)", "MPG": "22 city / 29 hwy (Est)", "MSRP": "$45,000 (Est)" }
+            },
+            "Cadillac|XT6": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.6L V6", "HP": "310 HP", "0-60": "6.6s (Est)", "MPG": "19 city / 26 hwy (Est)", "MSRP": "$51,000 (Est)" }
+            },
+            "Cadillac|Escalade IQ": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "680 HP", "0-60": "5.0s (Est)", "MPG": "70 MPGe (Est)", "MSRP": "$130,000 (Est)" }
+            },
+            "Cadillac|Lyriq": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric (RWD)", "HP": "340 HP", "0-60": "6.0s (Est)", "MPG": "95 MPGe", "MSRP": "$60,000 (Est)" }
+            },
+            "Cadillac|Optiq": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "300 HP (Est)", "0-60": "6.5s (Est)", "MPG": "90 MPGe (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            "Cadillac|Vistiq": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "Electric", "HP": "350 HP (Est)", "0-60": "6.0s (Est)", "MPG": "85 MPGe (Est)", "MSRP": "$70,000 (Est)" }
+            },
+
+            // --- Lincoln ---
+            "Lincoln|Corsair": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "250 HP", "0-60": "7.0s (Est)", "MPG": "22 city / 30 hwy (Est)", "MSRP": "$40,000 (Est)" }
+            },
+            "Lincoln|Nautilus": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "2.0L Turbo I4", "HP": "250 HP", "0-60": "7.2s (Est)", "MPG": "21 city / 29 hwy (Est)", "MSRP": "$52,000 (Est)" }
+            },
+            "Lincoln|Aviator": {
+                "2000": NOT_AVAILABLE,
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.0L Twin-Turbo V6", "HP": "400 HP", "0-60": "5.5s (Est)", "MPG": "18 city / 26 hwy (Est)", "MSRP": "$55,000 (Est)" }
+            },
+            "Lincoln|Navigator": {
+                "2000": { "Engine": "5.4L V8", "HP": "300 HP", "0-60": "9.0s", "MPG": "13 city / 17 hwy", "MSRP": "$45,000" },
+                "2010": NOT_AVAILABLE,
+                "2025": { "Engine": "3.5L Twin-Turbo V6", "HP": "440 HP", "0-60": "5.5s (Est)", "MPG": "16 city / 22 hwy (Est)", "MSRP": "$82,000 (Est)" }
+            }
+        };
+
+
+        // --- 2. DOM Elements ---
+        const brandListEl = document.getElementById('brand-list');
+        const modelListEl = document.getElementById('model-list');
+        const statsDisplayEl = document.getElementById('stats-display');
+        const modelListTitle = document.getElementById('model-list-title');
+
+        // --- 3. Core App Logic ---
+
+        /**
+         * Renders the list of brands (Column 1).
+         */
+        function renderBrandList() {
+            brandListEl.innerHTML = '';
+            const brands = Object.keys(CAR_DATA).sort();
+            brands.forEach(brand => {
+                const item = document.createElement('div');
+                item.className = 'list-item p-3 rounded-lg';
+                item.textContent = brand;
+                item.onclick = () => handleBrandClick(brand, item);
+                brandListEl.appendChild(item);
+            });
+        }
+
+        /**
+         * Renders the list of models for a brand (Column 2).
+         */
+        function handleBrandClick(brandName, selectedEl) {
+            // Highlight selected brand
+            document.querySelectorAll('#brand-list .list-item').forEach(el => el.classList.remove('selected'));
+            selectedEl.classList.add('selected');
+
+            modelListTitle.textContent = `2. Select Model (${brandName})`;
+            modelListEl.innerHTML = '';
+            statsDisplayEl.innerHTML = '<p class="text-gray-500 p-3">Please select a model to view its hardcoded stats instantly.</p>';
+            
+            const models = CAR_DATA[brandName].sort();
+            models.forEach(model => {
+                const item = document.createElement('div');
+                item.className = 'list-item p-3 rounded-lg';
+                item.textContent = model;
+                item.onclick = () => handleModelClick(brandName, model, item);
+                modelListEl.appendChild(item);
+            });
+        }
+
+        /**
+         * Looks up hardcoded stats for a model and displays them (Column 3).
+         * This function is now INSTANT and synchronous, with no fetching.
+         */
+        function handleModelClick(brandName, modelName, selectedEl) {
+            // Highlight selected model
+            document.querySelectorAll('#model-list .list-item').forEach(el => el.classList.remove('selected'));
+            selectedEl.classList.add('selected');
+
+            // Find data in the local database
+            const carKey = `${brandName}|${modelName}`;
+            const stats = HARDCODED_SPECS[carKey];
+
+            if (stats) {
+                // If data is found, format and display it
+                let htmlContent = '<div class="space-y-6">';
+                
+                // Iterate over the years in the stats object
+                for (const year of ["2000", "2010", "2025"]) {
+                    const yearStats = stats[year];
+
+                    // Check if the model was available for this specific year
+                    if (yearStats && yearStats.Engine !== NOT_AVAILABLE.Engine) {
+                        htmlContent += `
+                            <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 shadow-sm">
+                                <h3 class="text-xl font-bold text-blue-700 mb-2">${brandName} ${modelName} - ${year}</h3>
+                                <ul class="list-none space-y-1 text-sm text-gray-700">
+                                    <li><strong>Engine:</strong> ${yearStats.Engine}</li>
+                                    <li><strong>Horsepower (HP):</strong> ${yearStats.HP}</li>
+                                    <li><strong>0-60 mph:</strong> ${yearStats["0-60"]}</li>
+                                    <li><strong>Fuel Economy (MPG):</strong> ${yearStats.MPG}</li>
+                                    <li><strong>Original MSRP:</strong> ${yearStats.MSRP}</li>
+                                </ul>
+                            </div>
+                        `;
+                    } else {
+                         htmlContent += `
+                            <div class="p-4 bg-yellow-100 rounded-lg border border-yellow-300 shadow-sm">
+                                <h3 class="text-xl font-bold text-yellow-800 mb-2">${brandName} ${modelName} - ${year}</h3>
+                                <p class="text-sm text-yellow-700">Model Not Available for this year.</p>
+                            </div>
+                        `;
+                    }
+                }
+                htmlContent += '</div>';
+                statsDisplayEl.innerHTML = htmlContent;
+
+            } else {
+                // Fallback in case I missed a model during data entry (shouldn't happen now!)
+                statsDisplayEl.innerHTML = `
+                    <div class="p-4 bg-red-50 rounded-xl border-2 border-red-200">
+                        <p class="text-lg font-semibold text-red-700 mb-2">Data Lookup Error</p>
+                        <p class="text-red-600">
+                            Error: The data for **${brandName} ${modelName}** was not found in the local database. Please check the spelling or try another model.
+                        </p>
+                    </div>
+                `;
+            }
+        }
+
+        // --- 4. Firebase Initialization (Kept for environment compatibility) ---
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        let app, db, auth;
+
+        if (Object.keys(firebaseConfig).length > 0) {
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('error'); 
+
+                const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+                const authenticate = async () => {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    console.log("Firebase authentication complete.");
+                };
+                
+                authenticate().catch(console.error);
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+            }
+        }
+
+        // --- 5. Initial Load ---
+        renderBrandList();
+
+    </script>
+</body>
+</html>
